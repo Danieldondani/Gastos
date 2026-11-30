@@ -639,26 +639,27 @@
   function axisNum(n) { return n >= 1000 ? (n / 1000).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + "k" : String(Math.round(n)); }
   function pctLabel(p) { return p > 0 && p < 1 ? "<1%" : Math.round(p) + "%"; }
 
-  /* cada categoría conserva su color (hueco 1-7); las demás van en gris */
-  function ensureColors(t) {
-    if (!cats || !state.items.length) return {};
+  /* colores según lo que pesa cada categoría en la vista: las que tienen un % relevante (>=3 %, hasta 7) llevan color, el resto va en gris.
+     Cada una intenta conservar el color que ya tenía. */
+  function ensureColors(t, rows, total) {
+    if (!cats || !rows.length || !(total > 0)) return {};
     if (!cats.colors || typeof cats.colors !== "object") cats.colors = {};
     var map = cats.colors[t];
     if (!map || typeof map !== "object") map = cats.colors[t] = {};
-    var valid = {}; cats[t].forEach(function (c) { valid[ckey(c)] = 1; });
-    var changed = false, used = {};
-    Object.keys(map).forEach(function (k) {
-      var s = map[k];
-      if (!valid[k] || !(s >= 1 && s <= SLOTS) || used[s]) { delete map[k]; changed = true; } else used[s] = 1;
+    var changed = false, valid = {};
+    cats[t].forEach(function (c) { valid[ckey(c)] = 1; });
+    Object.keys(map).forEach(function (k) { if (!valid[k] || !(map[k] >= 1 && map[k] <= SLOTS)) { delete map[k]; changed = true; } });
+    var top = rows.filter(function (r) { return r.total / total >= 0.03; })
+      .sort(function (a, b) { return b.total - a.total; }).slice(0, SLOTS);
+    var res = {}, used = {};
+    top.forEach(function (r) { var s = map[r.k]; if (s && !used[s]) { res[r.k] = s; used[s] = 1; } });
+    top.forEach(function (r) {
+      if (res[r.k]) return;
+      for (var s = 1; s <= SLOTS; s++) if (!used[s]) { res[r.k] = s; used[s] = 1; break; }
     });
-    var tot = {};
-    state.items.forEach(function (x) { if (x.type === t) { var k = ckey(x.cat); tot[k] = (tot[k] || 0) + (Number(x.amount) || 0); } });
-    Object.keys(tot).sort(function (a, b) { return tot[b] - tot[a]; }).forEach(function (k) {
-      if (map[k] || !valid[k] || tot[k] <= 0) return;
-      for (var s = 1; s <= SLOTS; s++) if (!used[s]) { map[k] = s; used[s] = 1; changed = true; break; }
-    });
+    Object.keys(res).forEach(function (k) { if (map[k] !== res[k]) { map[k] = res[k]; changed = true; } });
     if (changed) catSave(true);
-    return map;
+    return res;
   }
   function colorOf(map, k) { return map[k] ? "var(--c" + map[k] + ")" : "var(--n1)"; }
 
@@ -755,13 +756,13 @@
     $("chMes").setAttribute("aria-pressed", cv.scope === "mes"); $("chTodo").setAttribute("aria-pressed", cv.scope === "todo");
     $("pieTitle").textContent = (isG ? "Gastos" : "Ingresos") + " por categoría";
     $("pieScope").textContent = cv.scope === "mes" ? monthName(state.month) : "Todo el historial";
-    var cmap = ensureColors(t);
 
     var all = state.items.filter(function (x) { return x.type === t; });
     var scoped = cv.scope === "mes" ? all.filter(function (x) { return x.date.slice(0, 7) === state.month; }) : all;
     var rows = groupByCat(scoped).filter(function (r) { return r.total > 0; });
     var total = rows.reduce(function (a, r) { return a + r.total; }, 0);
     rows.forEach(function (r) { r.k = ckey(r.name); });
+    var cmap = ensureColors(t, rows, total);
 
     if (!rows.length) {
       $("pie").innerHTML = '<div class="empty">' + (cv.scope === "mes" ? "Sin " + (isG ? "gastos" : "ingresos") + " en " + esc(monthName(state.month)) + "." : "Aún no hay datos.") + "</div>";
@@ -801,7 +802,7 @@
       var catAll = all.filter(function (x) { return ckey(x.cat) === cv.sel; });
       var catScope = scoped.filter(function (x) { return ckey(x.cat) === cv.sel; });
       var months = monthsRange(12), vals = monthTotals(months, t, cv.sel);
-      var hbAll = habits(catAll), hb = cv.allHabs ? hbAll : hbAll.slice(0, 8);
+      var hbAll = habits(cv.scope === "mes" ? catScope : catAll), hb = cv.allHabs ? hbAll : hbAll.slice(0, 8);
       var swc = colorOf(cmap, cv.sel);
       var mine = [];
       sugList.forEach(function (g, gi) { if (g.type === t && (ckey(g.from) === cv.sel || ckey(g.to) === cv.sel)) mine.push(sugCardHtml(g, gi)); });
@@ -813,7 +814,7 @@
         sugHtml +
         '<h3 class="sub">' + (isG ? "Gasto" : "Ingreso") + " mes a mes</h3>" + miniBars(months, vals, swc, sel.name) +
         '<p class="muted small dcap">Toca un mes para verlo.</p>' +
-        '<h3 class="sub">' + (isG ? "Lo que sueles gastar aquí" : "Lo que sueles recibir aquí") + "</h3>" +
+        '<h3 class="sub">' + (cv.scope === "mes" ? (isG ? "Lo gastado aquí en " : "Lo recibido aquí en ") + esc(monthName(state.month)) : (isG ? "Lo que sueles gastar aquí" : "Lo que sueles recibir aquí")) + "</h3>" +
         '<ul class="habs">' + hb.map(function (g) {
           var open = cv.open === g.key;
           lastHabs[g.key] = g;
