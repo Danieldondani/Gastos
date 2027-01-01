@@ -1,6 +1,6 @@
 /* Service worker: guarda la app para que abra sin conexion. */
-const CACHE = "cuentas-v18"; /* sube el numero (v2, v3...) cada vez que cambies archivos */
-const ASSETS = ["./", "index.html", "style.css?v=18", "app.js?v=18", "manifest.json",
+const CACHE = "cuentas-v19"; /* sube el numero (v2, v3...) cada vez que cambies archivos */
+const ASSETS = ["./", "index.html", "style.css?v=19", "app.js?v=19", "manifest.json",
   "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {

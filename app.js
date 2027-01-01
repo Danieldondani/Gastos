@@ -20,21 +20,6 @@
   function money(n) { return eur.format(n); }
   function mshort(n) { return eur.format(n).replace(/\s?€/, ""); }
   function shortMonth(key) { var p = key.split("-"); return MESES[+p[1] - 1].slice(0, 3) + " \u2019" + p[0].slice(2); }
-  /* año que se ve en la tabla de meses: el que elijas; si no, el último año anterior con datos */
-  var YEAR_KEY = "cuentas-anio-v1", yearPick = null;
-  try { yearPick = localStorage.getItem(YEAR_KEY); } catch (e) {}
-  function histYears() {
-    var set = {}; set[String(new Date().getFullYear())] = 1;
-    state.items.forEach(function (x) { set[x.date.slice(0, 4)] = 1; });
-    return Object.keys(set).sort();
-  }
-  function histYear() {
-    var ys = histYears();
-    if (yearPick && ys.indexOf(yearPick) >= 0) return yearPick;
-    var now = String(new Date().getFullYear());
-    var past = ys.filter(function (y) { return y < now; });
-    return past.length ? past[past.length - 1] : now;
-  }
   function shiftMonth(key, delta) {
     var p = key.split("-"); var d = new Date(+p[0], +p[1] - 1 + delta, 1); return monthKey(d);
   }
@@ -138,7 +123,7 @@
     // historial: todos los meses desde el primero con datos hasta el último
     var rows = [], ti_ = 0, tg_ = 0;
     var keys = state.items.map(function (x) { return x.date.slice(0, 7); }).sort();
-    var months = [], year = histYear();
+    var months = [], year = state.month.slice(0, 4);
     var inYear = keys.filter(function (k) { return k.slice(0, 4) === year; });
     if (inYear.length) {
       var from = keys[0] > year + "-01" ? keys[0] : year + "-01";
@@ -157,7 +142,7 @@
     $("histTable").innerHTML = rows.length
       ? "<table><thead><tr><th>Mes</th><th class='r'>Positivo €</th><th class='r'>Negativo €</th><th class='r'>Total €</th></tr></thead><tbody>" + rows.join("") +
         "</tbody><tfoot><tr><td>Total " + year + "</td><td class='r num amt-pos'>" + mshort(ti_) + "</td><td class='r num amt-neg'>" + mshort(tg_) + "</td><td class='r num " + (ti_ - tg_ < 0 ? "amt-neg" : "amt-pos") + "'>" + mshort(ti_ - tg_) + "</td></tr></tfoot></table>"
-      : '<div class="empty">No hay movimientos en ' + year + ". Puedes cambiar de año en los tres puntos de arriba.</div>";
+      : '<div class="empty">No hay movimientos en ' + year + ".</div>";
 
     renderCats();
     renderStatus();
@@ -642,7 +627,7 @@
   $("restoreCancel").addEventListener("click", function () { pendingRestore = null; $("restoreChoice").hidden = true; });
 
   /* ---------- gráficas ---------- */
-  var cv = { type: "gasto", scope: "todo", sel: null, open: null, allHabs: false };
+  var cv = { focus: null, type: "gasto", scope: "todo", sel: null, open: null, allHabs: false };
   var view = "resumen";
   var SLOTS = 7;
   var STOP = {};
@@ -700,13 +685,15 @@
     var p = Math.pow(10, Math.floor(Math.log(v) / Math.LN10)), n = v / p;
     return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
   }
-  function monthsRange(n) {
+  /* meses del año que se está viendo: de enero (o el primero con datos) al último con datos o el mes elegido */
+  function yearMonths() {
     if (!state.items.length) return [];
-    var last = state.items.map(function (x) { return x.date.slice(0, 7); }).sort().pop();
-    if (state.month > last) last = state.month;
-    var out = []; for (var i = n - 1; i >= 0; i--) out.push(shiftMonth(last, -i));
-    var first = state.items.map(function (x) { return x.date.slice(0, 7); }).sort()[0];
-    while (out.length > 1 && out[0] < first && out[0] < shiftMonth(first, 0)) out.shift();
+    var y = state.month.slice(0, 4);
+    var keys = state.items.map(function (x) { return x.date.slice(0, 7); }).sort();
+    var last = state.month;
+    keys.forEach(function (k) { if (k.slice(0, 4) === y && k > last) last = k; });
+    var from = keys[0] > y + "-01" && keys[0] <= last ? keys[0] : y + "-01";
+    var out = []; for (var k0 = from; k0 <= last; k0 = shiftMonth(k0, 1)) out.push(k0);
     return out;
   }
   function monthTotals(months, type, catKey) {
@@ -720,7 +707,7 @@
   }
 
   /* columnas de un solo color, para una categoría: gasto mes a mes */
-  function miniBars(months, vals, color, label) {
+  function miniBars(months, vals, color, label, mark) {
     var W = 300, H = 120, L = 30, T = 14, B = 20, pw = W - L - 4, ph = H - T - B;
     var max = niceMax(Math.max.apply(null, months.map(function (k) { return vals[k]; }).concat([0])));
     var slot = pw / months.length, bw = Math.min(24, slot - 6), s = "";
@@ -731,7 +718,7 @@
     });
     var peak = months.reduce(function (a, k) { return vals[k] > vals[a] ? k : a; }, months[0]);
     months.forEach(function (k, i) {
-      var x = L + slot * i + (slot - bw) / 2, h = vals[k] / max * ph, sel = k === state.month;
+      var x = L + slot * i + (slot - bw) / 2, h = vals[k] / max * ph, sel = k === mark;
       if (sel) s += '<rect class="hl" x="' + (L + slot * i) + '" y="' + T + '" width="' + slot + '" height="' + ph + '"/>';
       s += '<path d="' + barPath(x, T + ph - h, bw, h, 4) + '" fill="' + color + '"/>';
       if (k === peak && vals[k] > 0) s += '<text class="vl" x="' + (x + bw / 2) + '" y="' + (T + ph - h - 4) + '" text-anchor="middle">' + axisNum(vals[k]) + "</text>";
@@ -771,13 +758,14 @@
   function renderCharts() {
     if (view !== "graficas") return;
     syncCats();
-    var t = cv.type, isG = t === "gasto";
+    var t = cv.type, isG = t === "gasto", year = state.month.slice(0, 4);
+    if (cv.scope !== "todo" || (cv.focus && cv.focus.slice(0, 4) !== year)) cv.focus = null;
     $("chGasto").setAttribute("aria-pressed", isG); $("chIngreso").setAttribute("aria-pressed", !isG);
     $("chMes").setAttribute("aria-pressed", cv.scope === "mes"); $("chTodo").setAttribute("aria-pressed", cv.scope === "todo");
     $("pieTitle").textContent = (isG ? "Gastos" : "Ingresos") + " por categoría";
-    $("pieScope").textContent = cv.scope === "mes" ? monthName(state.month) : "Todo el historial";
+    $("pieScope").textContent = cv.scope === "mes" ? monthName(state.month) : "Año " + year;
 
-    var all = state.items.filter(function (x) { return x.type === t; });
+    var all = state.items.filter(function (x) { return x.type === t && x.date.slice(0, 4) === year; });
     var scoped = cv.scope === "mes" ? all.filter(function (x) { return x.date.slice(0, 7) === state.month; }) : all;
     var rows = groupByCat(scoped).filter(function (r) { return r.total > 0; });
     var total = rows.reduce(function (a, r) { return a + r.total; }, 0);
@@ -785,7 +773,7 @@
     var cmap = ensureColors(t, rows, total);
 
     if (!rows.length) {
-      $("pie").innerHTML = '<div class="empty">' + (cv.scope === "mes" ? "Sin " + (isG ? "gastos" : "ingresos") + " en " + esc(monthName(state.month)) + "." : "Aún no hay datos.") + "</div>";
+      $("pie").innerHTML = '<div class="empty">' + (cv.scope === "mes" ? "Sin " + (isG ? "gastos" : "ingresos") + " en " + esc(monthName(state.month)) + "." : "Sin " + (isG ? "gastos" : "ingresos") + " en " + year + ".") + "</div>";
       $("rank").innerHTML = ""; $("detail").innerHTML = ""; $("detailPanel").hidden = true;
     } else {
       $("detailPanel").hidden = false;
@@ -821,20 +809,24 @@
       /* detalle de la categoría elegida */
       var catAll = all.filter(function (x) { return ckey(x.cat) === cv.sel; });
       var catScope = scoped.filter(function (x) { return ckey(x.cat) === cv.sel; });
-      var months = monthsRange(12), vals = monthTotals(months, t, cv.sel);
-      var hbAll = habits(cv.scope === "mes" ? catScope : catAll), hb = cv.allHabs ? hbAll : hbAll.slice(0, 8);
+      var months = yearMonths(), vals = monthTotals(months, t, cv.sel);
+      var one = cv.scope === "mes" ? state.month : cv.focus;
+      var shown = cv.focus ? catAll.filter(function (x) { return x.date.slice(0, 7) === cv.focus; }) : catScope;
+      var shownTotal = sum(shown);
+      var hbAll = habits(one ? shown : catAll), hb = cv.allHabs ? hbAll : hbAll.slice(0, 8);
       var swc = colorOf(cmap, cv.sel);
       var mine = [];
       sugList.forEach(function (g, gi) { if (g.type === t && (ckey(g.from) === cv.sel || ckey(g.to) === cv.sel)) mine.push(sugCardHtml(g, gi)); });
       var sugHtml = mine.length ? '<div class="sugblock"><h3 class="sub">Sugerencias para «' + esc(sel.name) + '»</h3><p class="muted small">Según lo que tienes guardado en las demás categorías, estos movimientos encajarían mejor en otro sitio.</p><ul class="suglist">' + mine.join("") + "</ul></div>" : "";
       var html = '<div class="dhead"><i class="sw" style="background:' + swc + '"></i><h2>' + esc(sel.name) + "</h2></div>" +
-        '<div class="stats"><div class="stat"><span class="eyebrow">Total</span><span class="sv num">' + mshort(sel.total) + ' €</span></div>' +
-        '<div class="stat"><span class="eyebrow">Movs.</span><span class="sv num">' + catScope.length + '</span></div>' +
-        '<div class="stat"><span class="eyebrow">Media</span><span class="sv num">' + mshort(sel.total / Math.max(catScope.length, 1)) + ' €</span></div></div>' +
+        '<div class="stats"><div class="stat"><span class="eyebrow">Total</span><span class="sv num">' + mshort(shownTotal) + ' €</span></div>' +
+        '<div class="stat"><span class="eyebrow">Movs.</span><span class="sv num">' + shown.length + '</span></div>' +
+        '<div class="stat"><span class="eyebrow">Media</span><span class="sv num">' + mshort(shownTotal / Math.max(shown.length, 1)) + ' €</span></div></div>' +
         sugHtml +
-        '<h3 class="sub">' + (isG ? "Gasto" : "Ingreso") + " mes a mes</h3>" + miniBars(months, vals, swc, sel.name) +
-        '<p class="muted small dcap">Toca un mes para verlo.</p>' +
-        '<h3 class="sub">' + (cv.scope === "mes" ? (isG ? "Lo gastado aquí en " : "Lo recibido aquí en ") + esc(monthName(state.month)) : (isG ? "Lo que sueles gastar aquí" : "Lo que sueles recibir aquí")) + "</h3>" +
+        '<h3 class="sub">' + (isG ? "Gasto" : "Ingreso") + " mes a mes</h3>" + miniBars(months, vals, swc, sel.name, cv.scope === "mes" ? state.month : cv.focus) +
+        '<p class="muted small dcap">' + (cv.scope === "mes" ? "Toca un mes para verlo." : cv.focus ? "Toca fuera para volver a ver todo " + year + "." : "Toca una barra para ver lo de ese mes.") + "</p>" +
+        '<h3 class="sub">' + (one ? (isG ? "Lo gastado aquí en " : "Lo recibido aquí en ") + esc(monthName(one)) : (isG ? "Lo que sueles gastar aquí" : "Lo que sueles recibir aquí")) + "</h3>" +
+        (one && !shown.length ? '<p class="muted small">Nada en esta categoría ese mes.</p>' : "") +
         '<ul class="habs">' + hb.map(function (g) {
           var open = cv.open === g.key;
           lastHabs[g.key] = g;
@@ -857,7 +849,7 @@
     }
 
     /* barras ingresos vs gastos por mes */
-    var ms = monthsRange(12);
+    var ms = yearMonths();
     if (!ms.length) { $("bars").innerHTML = '<div class="empty">Aún no hay datos.</div>'; $("barsInfo").innerHTML = ""; $("barsTable").innerHTML = ""; return; }
     var inc = monthTotals(ms, "ingreso"), exp = monthTotals(ms, "gasto");
     var W = 300, H = 190, L = 32, T = 14, B = 20, pw = W - L - 4, ph = H - T - B;
@@ -912,8 +904,18 @@
     if (e.target.closest("[data-more]")) { cv.allHabs = !cv.allHabs; renderCharts(); return; }
     var hr = e.target.closest(".hrow");
     if (hr) { var k = hr.getAttribute("data-hk"); cv.open = cv.open === k ? null : k; renderCharts(); return; }
+    var bar = e.target.closest("[data-m]");
+    if (bar && cv.scope === "todo") {
+      var m = bar.getAttribute("data-m"); cv.focus = cv.focus === m ? null : m; cv.open = null; cv.allHabs = false;
+      renderCharts(); return;
+    }
     pickMonth(e, false);
   });
+  /* tocar fuera de la barra y de su lista vuelve a la vista de todo el año */
+  document.querySelector(".wrap").addEventListener("click", function (e) {
+    if (!cv.focus || e.target.closest("#detail [data-m], #detail .hab, #detail .sugblock, #detail [data-more]")) return;
+    cv.focus = null; setTimeout(renderCharts, 0);
+  }, true);
   $("detail").addEventListener("change", function (e) {
     var s = e.target; if (s.tagName !== "SELECT" || !s.value) return;
     if (s.hasAttribute("data-sugsel")) { sugSelect(s); return; }
@@ -987,8 +989,7 @@
 
   function renderSugBadge() {
     var b = $("sugBadge"); b.textContent = sugList.length > 99 ? "99+" : String(sugList.length); b.hidden = !sugList.length;
-    $("sugBtn").setAttribute("aria-label", "Menú" + (sugList.length ? ", " + sugList.length + " sugerencias pendientes" : ""));
-    $("menuSug").textContent = "Sugerencias" + (sugList.length ? " (" + sugList.length + ")" : "");
+    $("sugBtn").setAttribute("aria-label", "Sugerencias" + (sugList.length ? ", " + sugList.length + " sugerencias pendientes" : ""));
   }
   function sugCardHtml(g, i) {
     var why = g.why.map(function (w) { return "«" + esc(w.w) + "» va en " + esc(g.to) + " " + w.k + " de " + w.n + " veces"; }).join("; ");
@@ -1015,26 +1016,7 @@
   }
   function openSug() { $("sugSheet").hidden = false; $("sugMsg").textContent = ""; renderSug(); }
   function closeSug() { $("sugSheet").hidden = true; try { $("sugBtn").focus(); } catch (e) {} }
-  function openMenu() { renderYears(); $("menuSheet").hidden = false; }
-  function closeMenu() { $("menuSheet").hidden = true; try { $("sugBtn").focus(); } catch (e) {} }
-  function renderYears() {
-    var cur = histYear();
-    $("yearList").innerHTML = histYears().map(function (y) {
-      return '<button type="button" class="' + (y === cur ? "primary" : "ghost") + '" data-year="' + y + '" aria-pressed="' + (y === cur) + '">' + y + "</button>";
-    }).join("");
-  }
-  $("sugBtn").addEventListener("click", openMenu);
-  $("menuClose").addEventListener("click", closeMenu);
-  $("menuSheet").addEventListener("click", function (e) { if (e.target === $("menuSheet")) closeMenu(); });
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("menuSheet").hidden) closeMenu(); });
-  $("menuSug").addEventListener("click", function () { $("menuSheet").hidden = true; openSug(); });
-  $("yearList").addEventListener("click", function (e) {
-    var b = e.target.closest("button[data-year]"); if (!b) return;
-    try { localStorage.setItem(YEAR_KEY, b.getAttribute("data-year")); } catch (e2) {}
-    yearPick = b.getAttribute("data-year");
-    closeMenu(); setView("resumen"); render();
-    $("histTitle").scrollIntoView({ block: "start" });
-  });
+  $("sugBtn").addEventListener("click", openSug);
   $("sugClose").addEventListener("click", closeSug);
   $("sugSheet").addEventListener("click", function (e) { if (e.target === $("sugSheet")) closeSug(); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("sugSheet").hidden) closeSug(); });
