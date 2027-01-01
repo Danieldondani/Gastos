@@ -20,6 +20,21 @@
   function money(n) { return eur.format(n); }
   function mshort(n) { return eur.format(n).replace(/\s?€/, ""); }
   function shortMonth(key) { var p = key.split("-"); return MESES[+p[1] - 1].slice(0, 3) + " \u2019" + p[0].slice(2); }
+  /* año que se ve en la tabla de meses: el que elijas; si no, el último año anterior con datos */
+  var YEAR_KEY = "cuentas-anio-v1", yearPick = null;
+  try { yearPick = localStorage.getItem(YEAR_KEY); } catch (e) {}
+  function histYears() {
+    var set = {}; set[String(new Date().getFullYear())] = 1;
+    state.items.forEach(function (x) { set[x.date.slice(0, 4)] = 1; });
+    return Object.keys(set).sort();
+  }
+  function histYear() {
+    var ys = histYears();
+    if (yearPick && ys.indexOf(yearPick) >= 0) return yearPick;
+    var now = String(new Date().getFullYear());
+    var past = ys.filter(function (y) { return y < now; });
+    return past.length ? past[past.length - 1] : now;
+  }
   function shiftMonth(key, delta) {
     var p = key.split("-"); var d = new Date(+p[0], +p[1] - 1 + delta, 1); return monthKey(d);
   }
@@ -123,8 +138,13 @@
     // historial: todos los meses desde el primero con datos hasta el último
     var rows = [], ti_ = 0, tg_ = 0;
     var keys = state.items.map(function (x) { return x.date.slice(0, 7); }).sort();
-    var months = [];
-    if (keys.length) { for (var k0 = keys[0]; k0 <= keys[keys.length - 1]; k0 = shiftMonth(k0, 1)) months.push(k0); }
+    var months = [], year = histYear();
+    var inYear = keys.filter(function (k) { return k.slice(0, 4) === year; });
+    if (inYear.length) {
+      var from = keys[0] > year + "-01" ? keys[0] : year + "-01";
+      for (var k0 = from; k0 <= inYear[inYear.length - 1]; k0 = shiftMonth(k0, 1)) months.push(k0);
+    }
+    $("histTitle").textContent = "Meses de " + year;
     for (var i = 0; i < months.length; i++) {
       var k = months[i];
       var its = state.items.filter(function (x) { return x.date.slice(0, 7) === k; });
@@ -136,8 +156,8 @@
     }
     $("histTable").innerHTML = rows.length
       ? "<table><thead><tr><th>Mes</th><th class='r'>Positivo €</th><th class='r'>Negativo €</th><th class='r'>Total €</th></tr></thead><tbody>" + rows.join("") +
-        "</tbody><tfoot><tr><td>Total</td><td class='r num amt-pos'>" + mshort(ti_) + "</td><td class='r num amt-neg'>" + mshort(tg_) + "</td><td class='r num " + (ti_ - tg_ < 0 ? "amt-neg" : "amt-pos") + "'>" + mshort(ti_ - tg_) + "</td></tr></tfoot></table>"
-      : '<div class="empty">Cuando añadas movimientos, aquí aparecerán todos los meses.</div>';
+        "</tbody><tfoot><tr><td>Total " + year + "</td><td class='r num amt-pos'>" + mshort(ti_) + "</td><td class='r num amt-neg'>" + mshort(tg_) + "</td><td class='r num " + (ti_ - tg_ < 0 ? "amt-neg" : "amt-pos") + "'>" + mshort(ti_ - tg_) + "</td></tr></tfoot></table>"
+      : '<div class="empty">No hay movimientos en ' + year + ". Puedes cambiar de año en los tres puntos de arriba.</div>";
 
     renderCats();
     renderStatus();
@@ -967,7 +987,8 @@
 
   function renderSugBadge() {
     var b = $("sugBadge"); b.textContent = sugList.length > 99 ? "99+" : String(sugList.length); b.hidden = !sugList.length;
-    $("sugBtn").setAttribute("aria-label", "Sugerencias" + (sugList.length ? ", " + sugList.length + " pendientes" : ""));
+    $("sugBtn").setAttribute("aria-label", "Menú" + (sugList.length ? ", " + sugList.length + " sugerencias pendientes" : ""));
+    $("menuSug").textContent = "Sugerencias" + (sugList.length ? " (" + sugList.length + ")" : "");
   }
   function sugCardHtml(g, i) {
     var why = g.why.map(function (w) { return "«" + esc(w.w) + "» va en " + esc(g.to) + " " + w.k + " de " + w.n + " veces"; }).join("; ");
@@ -994,7 +1015,26 @@
   }
   function openSug() { $("sugSheet").hidden = false; $("sugMsg").textContent = ""; renderSug(); }
   function closeSug() { $("sugSheet").hidden = true; try { $("sugBtn").focus(); } catch (e) {} }
-  $("sugBtn").addEventListener("click", openSug);
+  function openMenu() { renderYears(); $("menuSheet").hidden = false; }
+  function closeMenu() { $("menuSheet").hidden = true; try { $("sugBtn").focus(); } catch (e) {} }
+  function renderYears() {
+    var cur = histYear();
+    $("yearList").innerHTML = histYears().map(function (y) {
+      return '<button type="button" class="' + (y === cur ? "primary" : "ghost") + '" data-year="' + y + '" aria-pressed="' + (y === cur) + '">' + y + "</button>";
+    }).join("");
+  }
+  $("sugBtn").addEventListener("click", openMenu);
+  $("menuClose").addEventListener("click", closeMenu);
+  $("menuSheet").addEventListener("click", function (e) { if (e.target === $("menuSheet")) closeMenu(); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("menuSheet").hidden) closeMenu(); });
+  $("menuSug").addEventListener("click", function () { $("menuSheet").hidden = true; openSug(); });
+  $("yearList").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-year]"); if (!b) return;
+    try { localStorage.setItem(YEAR_KEY, b.getAttribute("data-year")); } catch (e2) {}
+    yearPick = b.getAttribute("data-year");
+    closeMenu(); setView("resumen"); render();
+    $("histTitle").scrollIntoView({ block: "start" });
+  });
   $("sugClose").addEventListener("click", closeSug);
   $("sugSheet").addEventListener("click", function (e) { if (e.target === $("sugSheet")) closeSug(); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("sugSheet").hidden) closeSug(); });

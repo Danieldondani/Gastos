@@ -351,3 +351,7 @@ input[type="date"]::-webkit-datetime-edit { padding: 0; }
 .cdmove { display: flex; flex-direction: column; gap: 4px; }
 .cdmove select, .sugother select { font-family: var(--font-body); font-weight: 400; font-size: 16px !important; height: 44px; width: 100%; min-width: 0; color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; }
 .sugother { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+
+/* ---- v18: menú de los tres puntos ---- */
+.years { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+#histTitle { scroll-margin-top: 16px; }
